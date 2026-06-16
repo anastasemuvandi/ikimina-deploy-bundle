@@ -35,9 +35,16 @@ echo "Ikimina source : $IKIMINA_SRC"
 echo "Output tar     : $OUT"
 echo
 
+# Build-time host networking so Maven/npm can reach their registries — the
+# default Docker Desktop build network has no DNS on this setup (same reason the
+# dev docker-compose.yml sets `network: host` on these builds). Override with
+# BUILD_NETWORK= (empty) if your daemon doesn't need it.
+BUILD_NETWORK="${BUILD_NETWORK:-host}"
+NET_ARG=(); [ -n "$BUILD_NETWORK" ] && NET_ARG=(--network "$BUILD_NETWORK")
+
 # --- 1. backend (no IP baked; SSO_* are injected at runtime by compose) -----
 echo "==> Building localhost/ikimina/backend:latest"
-docker build -t localhost/ikimina/backend:latest "$IKIMINA_SRC/backend"
+docker build "${NET_ARG[@]}" -t localhost/ikimina/backend:latest "$IKIMINA_SRC/backend"
 
 # --- 2. frontend (bake the 10.10.73.8 prod env, build, restore) -------------
 BACKUP="$(mktemp)"
@@ -47,7 +54,7 @@ trap restore_env EXIT
 
 echo "==> Baking server env into environment.prod.ts and building localhost/ikimina/frontend:latest"
 cp "$PROD_ENV_SRC" "$PROD_ENV_DST"
-docker build -t localhost/ikimina/frontend:latest "$IKIMINA_SRC/frontend"
+docker build "${NET_ARG[@]}" -t localhost/ikimina/frontend:latest "$IKIMINA_SRC/frontend"
 restore_env
 trap - EXIT
 
