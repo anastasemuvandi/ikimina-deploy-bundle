@@ -43,8 +43,16 @@ BUILD_NETWORK="${BUILD_NETWORK:-host}"
 NET_ARG=(); [ -n "$BUILD_NETWORK" ] && NET_ARG=(--network "$BUILD_NETWORK")
 
 # --- 1. backend (no IP baked; SSO_* are injected at runtime by compose) -----
-echo "==> Building localhost/ikimina/backend:latest"
-docker build "${NET_ARG[@]}" -t localhost/ikimina/backend:latest "$IKIMINA_SRC/backend"
+# SKIP_BACKEND=1 reuses the existing image (e.g. when only the frontend changed,
+# or when the build host has no network to resolve Maven deps).
+if [ "${SKIP_BACKEND:-}" = "1" ]; then
+  echo "==> SKIP_BACKEND=1: reusing existing localhost/ikimina/backend:latest"
+  docker image inspect localhost/ikimina/backend:latest >/dev/null 2>&1 \
+    || { echo "ERROR: backend image not present locally; can't skip its build"; exit 1; }
+else
+  echo "==> Building localhost/ikimina/backend:latest"
+  docker build "${NET_ARG[@]}" -t localhost/ikimina/backend:latest "$IKIMINA_SRC/backend"
+fi
 
 # --- 2. frontend (bake the 10.10.73.8 prod env, build, restore) -------------
 BACKUP="$(mktemp)"
@@ -59,9 +67,11 @@ restore_env
 trap - EXIT
 
 # --- 3. stock images (so the server needs no registry) ----------------------
-echo "==> Pulling postgres:16-alpine and mailhog/mailhog"
-docker pull postgres:16-alpine
-docker pull mailhog/mailhog:latest
+# Only pull if absent — lets the build proceed offline when they're cached.
+echo "==> Ensuring postgres:16-alpine and mailhog/mailhog are present"
+for img in postgres:16-alpine mailhog/mailhog:latest; do
+  docker image inspect "$img" >/dev/null 2>&1 || docker pull "$img"
+done
 
 # --- 4. pack ----------------------------------------------------------------
 echo "==> Saving images to $OUT"

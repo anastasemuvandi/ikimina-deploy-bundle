@@ -53,6 +53,11 @@ services:
       JWT_SECRET: ikimina-super-secret-key-change-in-production-must-be-256bits-long
       # SPA is served by nginx on http://10.10.73.8:8180 — that's the only browser origin.
       CORS_ORIGINS: http://10.10.73.8:8180
+      # Single-origin: nginx proxies /oauth2 + /login to the backend with X-Forwarded-*.
+      # This makes Spring derive redirect_uri from the public host:port (:8180), not
+      # the internal backend:8080. (Same as application.properties; set here so it
+      # applies without rebuilding the backend image.)
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
       # Email -> bundled MailHog (no auth, no TLS). Override for real SMTP.
       MAIL_HOST: mailhog
       MAIL_PORT: 1025
@@ -76,10 +81,11 @@ services:
       SSO_AUTH_URI: http://10.10.73.8:8000/oauth2/authorize
       # [GoR-SSO] After login, bounce the browser back to the Ikimina SPA (host :8180).
       FRONTEND_URL: http://10.10.73.8:8180
-    ports:
-      - "8186:8080"
-    # [GoR-SSO] Lets the container resolve host.docker.internal to the host gateway
-    # [GoR-SSO] (automatic on Docker Desktop; explicit here so Linux hosts work too).
+    # Single-origin: the backend is NOT published on the host. nginx (frontend)
+    # reaches it as backend:8080 over the compose network for /api, /oauth2 and
+    # /login/oauth2. Nothing hits the backend directly from the browser.
+    # [GoR-SSO] Still needs host.docker.internal to call the SSO stack (Keycloak/
+    # [GoR-SSO] wrapper) on the host's published :8080/:8000 for JWKS/token/userinfo.
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

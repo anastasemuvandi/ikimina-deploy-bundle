@@ -37,6 +37,14 @@ of URL point at three different places:
 All of the above are already set correctly in `docker-compose.deploy.yml` and the
 baked frontend env. You only touch them if the host IP changes.
 
+**Single-origin on `:8180`.** Everything browser-facing is the SPA host
+`http://10.10.73.8:8180`. The backend is **not** published on the host — nginx
+(in the frontend container) proxies `/api`, `/oauth2` and `/login/oauth2` to
+`backend:8080` over the compose network, forwarding `X-Forwarded-*`. The backend
+runs with `SERVER_FORWARD_HEADERS_STRATEGY=framework` (set in the compose) so
+Spring builds `redirect_uri` from the public `:8180` host, not `backend:8080`.
+That's why the registered redirect is `…:8180/login/oauth2/code/gor`.
+
 ---
 
 ## Step 0 — build the image tar (on your workstation, ONCE)
@@ -59,9 +67,10 @@ bash ./build_images.sh
   `:8000` and Keycloak `:8080` on `10.10.73.8`.
 - **Architecture: x86_64 / amd64** (the images are `linux/amd64`). `uname -m` → `x86_64`.
 - Docker Engine + Compose plugin: `docker compose version`.
-- Free TCP ports: **8180** (frontend), **8186** (backend), **8126** (MailHog UI).
-  These don't collide with the SSO stack (8000/8080/3001) or RMIS (80/8085).
-  Check: `ss -ltnp | grep -E ':(8180|8186|8126)\b'` (should be empty).
+- Free TCP ports: **8180** (frontend/nginx) and **8126** (MailHog UI). The
+  backend is not published. These don't collide with the SSO stack
+  (8000/8080/3001) or RMIS (80/8085).
+  Check: `ss -ltnp | grep -E ':(8180|8126)\b'` (should be empty).
 - The backend container must be able to reach the host's `:8000`/`:8080` via
   `host.docker.internal` (the Compose file adds `host-gateway` for this).
 
@@ -104,8 +113,8 @@ bash ./update_clients.sh
 Expected tail:
 ```
 Done. ikimina-portal reconciled:
-  redirect      -> http://10.10.73.8:8186/login/oauth2/code/gor
-  web origins   -> http://10.10.73.8:8180 , http://10.10.73.8:8186
+  redirect      -> http://10.10.73.8:8180/login/oauth2/code/gor
+  web origins   -> http://10.10.73.8:8180 , http://10.10.73.8:8180
   post-logout   -> http://10.10.73.8:8180/login
 ```
 
@@ -132,7 +141,7 @@ On the server:
 
 ```bash
 curl -sSIf http://10.10.73.8:8180/                 | head -n1   # frontend (nginx) 200
-curl -sSI  http://10.10.73.8:8186/api/auth/login   | head -n1   # backend reachable (405/401 is fine — it's alive)
+curl -sSI  http://10.10.73.8:8180/api/auth/login   | head -n1   # backend via nginx (405/401 is fine — it's alive)
 ```
 
 Then in a browser on the same network:

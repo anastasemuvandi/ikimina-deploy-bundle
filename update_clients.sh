@@ -31,9 +31,11 @@ KC_PASS=${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD must be set (see .env
 KCADM_SERVER=${KCADM_SERVER:-http://localhost:8080}   # localhost = inside the keycloak container
 
 SERVER_IP=${SERVER_IP:-10.10.73.8}
-# Backend (Spring) host port — Spring's callback convention is
-#   http://<backend-host>:<port>/login/oauth2/code/<registrationId>  (registrationId=gor)
-BACKEND_BASE_URL=${BACKEND_BASE_URL:-http://$SERVER_IP:8186}
+# Callback base — Spring's convention is
+#   http://<host>:<port>/login/oauth2/code/<registrationId>  (registrationId=gor)
+# Single-origin: everything is reached via the SPA host :8180 (nginx proxies the
+# SSO endpoints to the backend). Must match the redirect_uri Spring actually sends.
+BACKEND_BASE_URL=${BACKEND_BASE_URL:-http://$SERVER_IP:8180}
 # SPA (nginx) host — served on :8180; the post-logout landing page is /login.
 FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-http://$SERVER_IP:8180}
 

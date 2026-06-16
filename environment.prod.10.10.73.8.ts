@@ -7,9 +7,10 @@
 export const environment = {
   production: true,
   apiUrl: '/api',
-  // [GoR-SSO] Browser hits the backend's host port (8186) DIRECTLY for SSO, so Spring
-  // [GoR-SSO] derives redirect_uri from this host and nginx needn't proxy /oauth2 + /login.
-  ssoLoginUrl: 'http://10.10.73.8:8186/oauth2/authorization/gor',
+  // [GoR-SSO] Single-origin: browser hits the SPA host (:8180); nginx proxies
+  // [GoR-SSO] /oauth2 + /login to the backend, and X-Forwarded-* let Spring derive
+  // [GoR-SSO] redirect_uri as http://10.10.73.8:8180/login/oauth2/code/gor.
+  ssoLoginUrl: 'http://10.10.73.8:8180/oauth2/authorization/gor',
   // [GoR-SSO] RP-initiated (single) logout — browser-facing WRAPPER endpoint (:8000).
   ssoLogoutUrl: 'http://10.10.73.8:8000/oauth2/logout',
   // [GoR-SSO] Where the wrapper bounces the browser after ending the SSO session.
