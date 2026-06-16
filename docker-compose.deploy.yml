@@ -1,0 +1,112 @@
+# Ikimina MIS — offline deploy to 10.10.73.8 (staging, direct-IP, HTTP)
+#
+# Build-free Compose file: runs the pre-built images loaded from
+# ikimina-images.tar. All `build:` blocks removed; every value the app needs is
+# inlined or pulled from .env (CLIENT_SECRET only).
+#
+# Assumes the GoR SSO stack (sso-deploy-bundle) is ALREADY running on this same
+# host — Ikimina is a CLIENT of it. The backend reaches the SSO over the host's
+# published ports via host.docker.internal (the two stacks are separate Compose
+# projects, so service names like `wrapper`/`keycloak` are NOT reachable here).
+#
+# Unlike RMIS, Ikimina needs SMTP (mandatory email 2FA + reset codes). A MailHog
+# sink is bundled so 2FA works self-contained on this host — read the codes at
+# http://10.10.73.8:8126. For real mail, point the MAIL_* vars at an SMTP server.
+name: ikimina
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: ikimina-postgres
+    environment:
+      POSTGRES_DB: ikimina_db
+      POSTGRES_USER: ikimina_user
+      POSTGRES_PASSWORD: ikimina_pass
+    volumes:
+      - ikimina_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ikimina_user -d ikimina_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ikimina-net
+    restart: unless-stopped
+
+  # Dev/staging SMTP sink. The backend sends 2FA / reset codes here; read them in
+  # the web UI at http://10.10.73.8:8126. Replace with a real SMTP server for prod.
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: ikimina-mailhog
+    ports:
+      - "8126:8025"   # web UI (host 8126 -> container 8025)
+    networks:
+      - ikimina-net
+    restart: unless-stopped
+
+  backend:
+    image: localhost/ikimina/backend:latest
+    container_name: ikimina-backend
+    environment:
+      DB_USERNAME: ikimina_user
+      DB_PASSWORD: ikimina_pass
+      JWT_SECRET: ikimina-super-secret-key-change-in-production-must-be-256bits-long
+      # SPA is served by nginx on http://10.10.73.8:8180 — that's the only browser origin.
+      CORS_ORIGINS: http://10.10.73.8:8180
+      # Email -> bundled MailHog (no auth, no TLS). Override for real SMTP.
+      MAIL_HOST: mailhog
+      MAIL_PORT: 1025
+      MAIL_SMTP_AUTH: "false"
+      MAIL_SMTP_STARTTLS: "false"
+      MAIL_FROM: no-reply@ikimina.gov.rw
+      # [GoR-SSO] OIDC client config — see backend application.properties for what each does.
+      CLIENT_ID: ikimina-portal
+      # [GoR-SSO] Secret is NOT committed — supplied via .env (gitignored) at `up` time.
+      CLIENT_SECRET: ${CLIENT_SECRET:?CLIENT_SECRET must be set (see .env)}
+      # [GoR-SSO] issuer-uri is COMPARED to the id_token "iss" claim, never fetched.
+      # [GoR-SSO] On this host Keycloak runs with KC_HOSTNAME=10.10.73.8, so it stamps
+      # [GoR-SSO] iss=http://10.10.73.8:8080/... — this MUST match (NOT localhost).
+      SSO_ISSUER_URI: http://10.10.73.8:8080/realms/government-internal
+      # [GoR-SSO] These are FETCHED/called server-side from inside the container, so they
+      # [GoR-SSO] reach the SSO stack's host-published ports via host.docker.internal.
+      SSO_JWK_SET_URI: http://host.docker.internal:8080/realms/government-internal/protocol/openid-connect/certs
+      SSO_TOKEN_URI: http://host.docker.internal:8000/oauth2/token
+      SSO_USERINFO_URI: http://host.docker.internal:8000/auth/userinfo
+      # [GoR-SSO] authorization-uri is browser-facing (the 302 target) -> host IP :8000.
+      SSO_AUTH_URI: http://10.10.73.8:8000/oauth2/authorize
+      # [GoR-SSO] After login, bounce the browser back to the Ikimina SPA (host :8180).
+      FRONTEND_URL: http://10.10.73.8:8180
+    ports:
+      - "8186:8080"
+    # [GoR-SSO] Lets the container resolve host.docker.internal to the host gateway
+    # [GoR-SSO] (automatic on Docker Desktop; explicit here so Linux hosts work too).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailhog:
+        condition: service_started
+    networks:
+      - ikimina-net
+    restart: unless-stopped
+
+  frontend:
+    image: localhost/ikimina/frontend:latest
+    container_name: ikimina-frontend
+    ports:
+      - "8180:80"
+    depends_on:
+      - backend
+    networks:
+      - ikimina-net
+    restart: unless-stopped
+
+volumes:
+  ikimina_pg_data:
+    name: ikimina_pg_data
+
+networks:
+  ikimina-net:
+    name: ikimina-net
+    driver: bridge
